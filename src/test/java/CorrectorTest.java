@@ -1,4 +1,5 @@
 import chatautocorrect.Corrector;
+import chatautocorrect.Level;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.Normalizer;
@@ -45,10 +46,19 @@ class CorrectorTest {
             "im on my way there now", "you dont have to do that")) fixes(same, same);
 
         typing();
+        levels();
         allowing();
         listsDoNotOverlap();
         randomTypos();
-        if (args.length > 0) translations(Path.of(args[0]));
+        if (args.length > 0) {
+            List.of(Level.MEDIUM, Level.HIGH, Level.VERY_STRICT).parallelStream().forEach(level -> {
+                try {
+                    translations(Path.of(args[0]), level);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+        }
 
         System.out.println(failures == 0 ? "ALL PASSED" : failures + " FAILED");
         if (failures > 0) System.exit(1);
@@ -82,6 +92,33 @@ class CorrectorTest {
         var two = corrector.correct("becuase you have diamnds here", 29, true, PLAYERS);
         for (var fix : two.fixes()) check("position of " + fix.to(), fix.to(), two.text().substring(fix.start(), fix.start() + fix.to().length()));
         check("two fixes", "2", "" + two.fixes().size());
+    }
+
+    static void levels() {
+        String typed = "teh vilager dont want your diamnds";
+        List<String> expected = List.of(typed, "the villager dont want your diamnds", "the villager dont want your diamonds",
+            "the villager don't want your diamonds", "The villager don't want your diamonds");
+        for (Level level : Level.values()) at(level, typed, expected.get(level.ordinal()));
+
+        at(Level.HIGH, "im goin there with you pleasee", "I'm goin there with you pleasee");
+        at(Level.VERY_STRICT, "im goin there with you pleasee", "I'm going there with you please");
+        at(Level.VERY_STRICT, "can i have that", "Can I have that");
+        // Protected even at the highest levels.
+        for (Level level : List.of(Level.HIGH, Level.VERY_STRICT)) {
+            for (String same : List.of("gg ngl", "/msg alex dont", "jeg kommer nu", "ich habe keine diamanten",
+                "brkfst zxqvrt blorptang", "Dream Notch_99 drm")) at(level, same, same);
+        }
+        at(Level.VERY_STRICT, "techno is here with you", "techno is here with you");
+
+        Corrector strict = new Corrector();
+        strict.setLevel(Level.VERY_STRICT);
+        check("undone capital stays off", "can you help", strict.correct("can you help", 12, true, PLAYERS, true).text());
+    }
+
+    static void at(Level level, String typed, String expected) {
+        Corrector own = new Corrector();
+        own.setLevel(level);
+        check(level + ": " + typed, expected, own.correct(typed, typed.length(), true, PLAYERS).text());
     }
 
     static void allowing() {
@@ -137,12 +174,14 @@ class CorrectorTest {
     }
 
     /** Every line of Minecraft's translations, as someone might type it in chat. Nothing should change. */
-    static void translations(Path folder) throws Exception {
+    static void translations(Path folder, Level level) throws Exception {
+        Corrector own = new Corrector();
+        own.setLevel(level);
         try (var files = Files.list(folder)) {
             for (Path file : files.sorted().toList()) {
                 boolean english = file.getFileName().toString().startsWith("en_");
                 Matcher value = Pattern.compile("\": \"(.*)\"").matcher(Files.readString(file));
-                int lines = 0, changed = 0;
+                int lines = 0, changed = 0, capitals = 0;
                 List<String> examples = new ArrayList<>();
                 while (value.find()) {
                     String line = value.group(1);
@@ -151,14 +190,18 @@ class CorrectorTest {
                     String plain = Normalizer.normalize(line.toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
                         .replaceAll("\\p{M}", "").replace("ø", "o").replace("æ", "ae").replace("ß", "ss").replace("ł", "l").replace("ı", "i");
                     lines++;
-                    var result = corrector.correct(plain, plain.length(), true, List.of());
-                    if (!result.fixes().isEmpty()) {
+                    var result = own.correct(plain, plain.length(), true, List.of());
+                    // Capitals are counted apart: Very strict adds them, and some lines here really are English.
+                    if (!result.fixes().isEmpty() && result.fixes().stream().allMatch(f -> f.from().equalsIgnoreCase(f.to()))) {
+                        if (!english) capitals++;
+                    } else if (!result.fixes().isEmpty()) {
                         changed++;
                         if (examples.size() < 6) examples.add(result.fixes().stream().map(f -> f.from() + "->" + f.to()).toList() + " in: " + plain);
                     }
                 }
-                System.out.printf("%s: %d of %d lines changed %s%n", file.getFileName(), changed, lines, examples);
-                check(file.getFileName() + (english ? " unchanged" : " under 0.1% changed"), "true", "" + (english ? changed == 0 : changed * 1000 < lines));
+                System.out.printf("%s %s: %d of %d lines changed, %d only capitalised %s%n", level, file.getFileName(), changed, lines, capitals, examples);
+                check(level + " " + file.getFileName() + " under 0.5% capitalised", "true", "" + (capitals * 200 < lines));
+                check(level + " " + file.getFileName() + (english ? " unchanged" : " under 0.1% changed"), "true", "" + (english ? changed == 0 : changed * 1000 < lines));
             }
         }
     }

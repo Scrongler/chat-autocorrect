@@ -30,10 +30,23 @@ public final class Corrector {
     private static final String[] KEY_ROWS = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
     private static final double[] ROW_OFFSET = {0, 0.25, 0.75};
 
+    /** Added from High up. Spellings that are also other words (ill, were, well, its) are not here. */
+    private static final Map<String, String> CONTRACTIONS = new HashMap<>();
+    static {
+        for (String full : ("don't can't won't I'm I've doesn't didn't isn't aren't wasn't weren't haven't hasn't hadn't "
+                + "wouldn't couldn't shouldn't you're you've you'll they're they've they'll that's what's there's").split(" ")) {
+            CONTRACTIONS.put(full.replace("'", "").toLowerCase(Locale.ROOT), full);
+        }
+    }
+
+    private Level level = Level.MEDIUM;
+
     /** Real words (US and British) and Minecraft terms. Never changed. */
     private final Set<String> known = new HashSet<>();
     /** Everyday words: the only things a guess may turn into. */
     private final Set<String> common = new HashSet<>();
+    /** {@link #common} without the generated forms, which are too odd to guess when short. */
+    private final Set<String> base = new HashSet<>();
     /** English words that are also words in other languages, so they prove nothing. */
     private final Set<String> ambiguous = new HashSet<>();
     private final Set<String> slang = new HashSet<>();
@@ -46,9 +59,10 @@ public final class Corrector {
         slang.addAll(load("slang.txt"));
         foreign.addAll(load("foreign.txt"));
         ambiguous.addAll(load("ambiguous.txt"));
-        for (String base : load("common.txt")) {
-            common.add(base);
-            for (String form : inflections(base)) {
+        base.addAll(load("common.txt"));
+        for (String word : base) {
+            common.add(word);
+            for (String form : inflections(word)) {
                 if (known.contains(form)) common.add(form);
             }
         }
@@ -60,6 +74,10 @@ public final class Corrector {
         }
     }
 
+    public void setLevel(Level level) {
+        this.level = level;
+    }
+
     public void allow(String word) {
         allowed.add(word.toLowerCase(Locale.ROOT));
     }
@@ -69,8 +87,13 @@ public final class Corrector {
      * unless {@code sending}. The rest of the text only counts as evidence for which language it is.
      */
     public Result correct(String text, int cursor, boolean sending, Collection<String> playerNames) {
+        return correct(text, cursor, sending, playerNames, false);
+    }
+
+    /** {@code keepCase} stops capitals being added, for when the player has just undone one. */
+    public Result correct(String text, int cursor, boolean sending, Collection<String> playerNames, boolean keepCase) {
         Result unchanged = new Result(text, cursor, List.of());
-        if (text.stripLeading().startsWith("/")) return unchanged;
+        if (level == Level.OFF || text.stripLeading().startsWith("/")) return unchanged;
 
         List<Token> tokens = tokenize(text);
         if (tokens == null) return unchanged;
@@ -83,20 +106,41 @@ public final class Corrector {
         for (Token token : tokens) {
             String w = token.word.toLowerCase(Locale.ROOT);
             if (foreign.contains(w)) return unchanged;
-            if (allowed.contains(w) || slang.contains(w) || typos.containsKey(w)) continue;
+            // Checked first, so that allowing an everyday word doesn't stop it counting as English.
             if (common.contains(w)) {
                 if (!ambiguous.contains(w)) english++;
-            } else if (!known.contains(w) && !isName(w, names)) {
+                continue;
+            }
+            if (w.length() == 1 || allowed.contains(w) || slang.contains(w) || typos.containsKey(w) || CONTRACTIONS.containsKey(w)) continue;
+            if (!known.contains(w) && !isName(w, names)) {
                 unknown++;
             }
+        }
+
+        List<String> words = new ArrayList<>();
+        // Unrecognised words that are still there once the fixes are made.
+        int left = unknown;
+        for (Token token : tokens) {
+            String w = token.word.toLowerCase(Locale.ROOT);
+            String fixed = !sending && token.end >= cursor ? null
+                : fix(token, tokens.getFirst() == token, english, unknown, names);
+            if (fixed != null && w.length() > 1 && !known.contains(w) && !slang.contains(w)
+                && !typos.containsKey(w) && !CONTRACTIONS.containsKey(w)) left--;
+            words.add(fixed);
         }
 
         StringBuilder out = new StringBuilder(text);
         List<Fix> fixes = new ArrayList<>();
         int shift = 0;
-        for (Token token : tokens) {
+        for (int i = 0; i < tokens.size(); i++) {
+            Token token = tokens.get(i);
             if (!sending && token.end >= cursor) continue;
-            String fixed = fix(token, tokens.getFirst() == token, english, unknown, names);
+            String fixed = words.get(i);
+            if (level == Level.VERY_STRICT && !keepCase && english >= 2 && left == 0) {
+                boolean startsMessage = i == 0 && text.substring(0, token.start).chars().allMatch(c -> " \"'(".indexOf(c) >= 0);
+                String capitalized = capitalize(token.word, fixed, startsMessage, names);
+                if (capitalized != null) fixed = capitalized;
+            }
             if (fixed == null) continue;
             int start = token.start + shift;
             out.replace(start, start + token.word.length(), fixed);
@@ -108,6 +152,17 @@ public final class Corrector {
         return new Result(out.toString(), Math.min(cursor + shift, out.length()), fixes);
     }
 
+    /** "i" becomes "I", and the message starts with a capital. Null if there is nothing to add. */
+    private String capitalize(String word, String fixed, boolean startsMessage, Set<String> names) {
+        String now = fixed != null ? fixed : word;
+        if (!now.equals(now.toLowerCase(Locale.ROOT))) return null;
+        if (now.equals("i")) return allowed.contains(now) ? null : "I";
+        if (!startsMessage) return null;
+        // Only real words: not slang, names or anything unrecognised.
+        if (fixed == null && (!known.contains(now) || allowed.contains(now) || slang.contains(now) || isName(now, names))) return null;
+        return Character.toUpperCase(now.charAt(0)) + now.substring(1);
+    }
+
     private String fix(Token token, boolean first, int english, int unknown, Set<String> names) {
         String word = token.word;
         String w = word.toLowerCase(Locale.ROOT);
@@ -115,13 +170,20 @@ public final class Corrector {
         // Capitals inside a sentence are names; capitals inside a word are names or shouting.
         if (capital && !first) return null;
         if (!word.substring(1).equals(w.substring(1))) return null;
-        if (allowed.contains(w) || slang.contains(w)) return null;
+        if (allowed.contains(w)) return null;
+
+        String contraction = level.atLeast(Level.HIGH) ? CONTRACTIONS.get(w) : null;
+        if (contraction != null) {
+            if (english < 1 || unknown > english || names.contains(w)) return null;
+            return capital ? Character.toUpperCase(contraction.charAt(0)) + contraction.substring(1) : contraction;
+        }
+        if (slang.contains(w)) return null;
 
         String target = typos.get(w);
         if (target != null) {
             if (unknown > english || names.stream().anyMatch(n -> n.startsWith(w))) return null;
         } else {
-            if (w.length() < 4 || known.contains(w) || hasTripleLetter(w)) return null;
+            if (!level.atLeast(Level.MEDIUM) || w.length() < 4 || known.contains(w) || hasTripleLetter(w)) return null;
             // A guess needs a message that is clearly English without counting this word.
             if (english < 2 || english < 2 * (unknown - 1)) return null;
             if (isName(w, names)) return null;
@@ -133,11 +195,12 @@ public final class Corrector {
 
     /** The one everyday word a single plausible slip away, or null if there is none or more than one. */
     private String guess(String w) {
+        boolean keepCasual = level != Level.VERY_STRICT;
         // "nothin" and "goin" are how people talk, not typos.
-        if (w.endsWith("in") && known.contains(w + "g")) return null;
+        if (w.endsWith("in") && known.contains(w + "g")) return keepCasual || !common.contains(w + "g") ? null : w + "g";
         int n = w.length();
         // "pleasee" is stretched on purpose, or too close to call.
-        if (w.charAt(n - 1) == w.charAt(n - 2) && known.contains(w.substring(0, n - 1))) return null;
+        if (keepCasual && w.charAt(n - 1) == w.charAt(n - 2) && known.contains(w.substring(0, n - 1))) return null;
         Set<String> found = new HashSet<>();
         // The first letter is almost never the typo, and keeping it avoids most wild guesses.
         for (int i = 1; i < n; i++) {
@@ -161,7 +224,8 @@ public final class Corrector {
     }
 
     private void add(Set<String> found, String candidate) {
-        if (candidate.length() >= 5 && common.contains(candidate)) found.add(candidate);
+        if (common.contains(candidate)
+                && (candidate.length() >= 5 || level.atLeast(Level.HIGH) && candidate.length() == 4 && base.contains(candidate))) found.add(candidate);
     }
 
     private static boolean easilyConfused(char a, char b) {

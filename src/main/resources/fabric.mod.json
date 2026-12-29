@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "chatautocorrect",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "Chat Autocorrect",
   "description": "Fixes obvious typos as you type in chat. Leaves names, slang, commands and other languages alone. Ctrl+Z undoes a fix and remembers the word.",
   "authors": ["Scrongler"],
