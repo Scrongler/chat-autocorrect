@@ -1,0 +1,285 @@
+package chatautocorrect;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Decides which words to fix. No Minecraft code in here, so it can be tested on its own.
+ * The rule throughout: when in doubt, leave the word alone.
+ */
+public final class Corrector {
+    /** A fix. {@code start} is the position of {@code to} in the text after all fixes are applied. */
+    public record Fix(int start, String from, String to) {}
+
+    public record Result(String text, int cursor, List<Fix> fixes) {}
+
+    private record Token(int start, int end, String word) {}
+
+    private static final String[] KEY_ROWS = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
+    private static final double[] ROW_OFFSET = {0, 0.25, 0.75};
+
+    /** Real words (US and British) and Minecraft terms. Never changed. */
+    private final Set<String> known = new HashSet<>();
+    /** Everyday words: the only things a guess may turn into. */
+    private final Set<String> common = new HashSet<>();
+    /** English words that are also words in other languages, so they prove nothing. */
+    private final Set<String> ambiguous = new HashSet<>();
+    private final Set<String> slang = new HashSet<>();
+    private final Set<String> foreign = new HashSet<>();
+    private final Map<String, String> typos = new HashMap<>();
+    private final Set<String> allowed = new HashSet<>();
+
+    public Corrector() {
+        known.addAll(load("words.txt"));
+        slang.addAll(load("slang.txt"));
+        foreign.addAll(load("foreign.txt"));
+        ambiguous.addAll(load("ambiguous.txt"));
+        for (String base : load("common.txt")) {
+            common.add(base);
+            for (String form : inflections(base)) {
+                if (known.contains(form)) common.add(form);
+            }
+        }
+        known.addAll(common);
+        for (String line : load("typos.txt")) {
+            // "right: wrong wrong wrong"
+            String[] sides = line.split(":", 2);
+            for (String wrong : sides[1].trim().split("\\s+")) typos.put(wrong, sides[0].trim());
+        }
+    }
+
+    public void allow(String word) {
+        allowed.add(word.toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * Checks every word that ends before {@code cursor}; a word the cursor still touches is unfinished
+     * unless {@code sending}. The rest of the text only counts as evidence for which language it is.
+     */
+    public Result correct(String text, int cursor, boolean sending, Collection<String> playerNames) {
+        Result unchanged = new Result(text, cursor, List.of());
+        if (text.stripLeading().startsWith("/")) return unchanged;
+
+        List<Token> tokens = tokenize(text);
+        if (tokens == null) return unchanged;
+
+        Set<String> names = new HashSet<>();
+        for (String name : playerNames) addNameParts(name, names);
+
+        int english = 0;
+        int unknown = 0;
+        for (Token token : tokens) {
+            String w = token.word.toLowerCase(Locale.ROOT);
+            if (foreign.contains(w)) return unchanged;
+            if (allowed.contains(w) || slang.contains(w) || typos.containsKey(w)) continue;
+            if (common.contains(w)) {
+                if (!ambiguous.contains(w)) english++;
+            } else if (!known.contains(w) && !isName(w, names)) {
+                unknown++;
+            }
+        }
+
+        StringBuilder out = new StringBuilder(text);
+        List<Fix> fixes = new ArrayList<>();
+        int shift = 0;
+        for (Token token : tokens) {
+            if (!sending && token.end >= cursor) continue;
+            String fixed = fix(token, tokens.getFirst() == token, english, unknown, names);
+            if (fixed == null) continue;
+            int start = token.start + shift;
+            out.replace(start, start + token.word.length(), fixed);
+            fixes.add(new Fix(start, token.word, fixed));
+            int delta = fixed.length() - token.word.length();
+            shift += delta;
+        }
+        if (fixes.isEmpty()) return unchanged;
+        return new Result(out.toString(), Math.min(cursor + shift, out.length()), fixes);
+    }
+
+    private String fix(Token token, boolean first, int english, int unknown, Set<String> names) {
+        String word = token.word;
+        String w = word.toLowerCase(Locale.ROOT);
+        boolean capital = Character.isUpperCase(word.charAt(0));
+        // Capitals inside a sentence are names; capitals inside a word are names or shouting.
+        if (capital && !first) return null;
+        if (!word.substring(1).equals(w.substring(1))) return null;
+        if (allowed.contains(w) || slang.contains(w)) return null;
+
+        String target = typos.get(w);
+        if (target != null) {
+            if (unknown > english || names.stream().anyMatch(n -> n.startsWith(w))) return null;
+        } else {
+            if (w.length() < 4 || known.contains(w) || hasTripleLetter(w)) return null;
+            // A guess needs a message that is clearly English without counting this word.
+            if (english < 2 || english < 2 * (unknown - 1)) return null;
+            if (isName(w, names)) return null;
+            target = guess(w);
+            if (target == null) return null;
+        }
+        return capital ? Character.toUpperCase(target.charAt(0)) + target.substring(1) : target;
+    }
+
+    /** The one everyday word a single plausible slip away, or null if there is none or more than one. */
+    private String guess(String w) {
+        // "nothin" and "goin" are how people talk, not typos.
+        if (w.endsWith("in") && known.contains(w + "g")) return null;
+        int n = w.length();
+        // "pleasee" is stretched on purpose, or too close to call.
+        if (w.charAt(n - 1) == w.charAt(n - 2) && known.contains(w.substring(0, n - 1))) return null;
+        Set<String> found = new HashSet<>();
+        // The first letter is almost never the typo, and keeping it avoids most wild guesses.
+        for (int i = 1; i < n; i++) {
+            // Two letters swapped.
+            if (i + 1 < n) {
+                add(found, w.substring(0, i) + w.charAt(i + 1) + w.charAt(i) + w.substring(i + 2));
+            }
+            // One letter too many. Not at the end: "problema" is Spanish.
+            if (i + 1 < n) add(found, w.substring(0, i) + w.substring(i + 1));
+            for (char c = 'a'; c <= 'z'; c++) {
+                // Wrong letter, but only one a finger or an ear would really mix up. A vowel at the end
+                // is left alone, because that is how Spanish and Italian words differ from English ones.
+                boolean endsInVowel = i + 1 == n && "aeiou".indexOf(w.charAt(i)) >= 0;
+                if (!endsInVowel && easilyConfused(w.charAt(i), c)) add(found, w.substring(0, i) + c + w.substring(i + 1));
+                // Missing letter.
+                add(found, w.substring(0, i) + c + w.substring(i));
+            }
+        }
+        for (char c = 'a'; c <= 'z'; c++) add(found, w + c);
+        return found.size() == 1 ? found.iterator().next() : null;
+    }
+
+    private void add(Set<String> found, String candidate) {
+        if (candidate.length() >= 5 && common.contains(candidate)) found.add(candidate);
+    }
+
+    private static boolean easilyConfused(char a, char b) {
+        if (a == b) return false;
+        if ("aeiou".indexOf(a) >= 0 && "aeiou".indexOf(b) >= 0) return true;
+        int rowA = row(a);
+        int rowB = row(b);
+        double xA = KEY_ROWS[rowA].indexOf(a) + ROW_OFFSET[rowA];
+        double xB = KEY_ROWS[rowB].indexOf(b) + ROW_OFFSET[rowB];
+        return Math.abs(rowA - rowB) <= 1 && Math.abs(xA - xB) <= 1;
+    }
+
+    private static int row(char c) {
+        for (int i = 0; i < KEY_ROWS.length; i++) if (KEY_ROWS[i].indexOf(c) >= 0) return i;
+        throw new IllegalArgumentException("not a-z: " + c);
+    }
+
+    private static boolean hasTripleLetter(String w) {
+        for (int i = 2; i < w.length(); i++) {
+            if (w.charAt(i) == w.charAt(i - 1) && w.charAt(i) == w.charAt(i - 2)) return true;
+        }
+        return false;
+    }
+
+    /** "xX_DarkWolf99" also counts as "dark", "wolf" and "darkwolf". */
+    private static void addNameParts(String name, Set<String> names) {
+        String spaced = name.replaceAll("([a-z])([A-Z])", "$1 $2");
+        for (String part : (name + " " + name.replaceAll("[^A-Za-z]+", " ") + " " + spaced.replaceAll("[^A-Za-z]+", " ")).split("\\s+")) {
+            if (part.length() >= 3) names.add(part.toLowerCase(Locale.ROOT));
+        }
+    }
+
+    /** True for a name, a piece of one, a shortening ("drm" for Dream) or a near miss. */
+    private static boolean isName(String w, Set<String> names) {
+        if (w.length() < 3) return false;
+        for (String name : names) {
+            if (name.contains(w)) return true;
+            if (name.charAt(0) == w.charAt(0) && isSubsequence(w, name)) return true;
+            if (name.length() >= 4 && withinOneEdit(w, name)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isSubsequence(String small, String big) {
+        int i = 0;
+        for (int j = 0; j < big.length() && i < small.length(); j++) {
+            if (small.charAt(i) == big.charAt(j)) i++;
+        }
+        return i == small.length();
+    }
+
+    private static boolean withinOneEdit(String a, String b) {
+        if (Math.abs(a.length() - b.length()) > 1) return false;
+        int start = 0;
+        int min = Math.min(a.length(), b.length());
+        while (start < min && a.charAt(start) == b.charAt(start)) start++;
+        int end = 0;
+        while (end < min - start && a.charAt(a.length() - 1 - end) == b.charAt(b.length() - 1 - end)) end++;
+        int restA = a.length() - start - end;
+        int restB = b.length() - start - end;
+        if (restA <= 1 && restB <= 1) return true;
+        return restA == 2 && restB == 2 && a.charAt(start) == b.charAt(start + 1) && a.charAt(start + 1) == b.charAt(start);
+    }
+
+    /**
+     * Splits on spaces and keeps only plain a-z words, with sentence punctuation trimmed off. Links,
+     * :emotes:, @mentions and anything with digits are not words. Null means the message has accented
+     * or non-Latin letters, so it should be left alone entirely.
+     */
+    private static List<Token> tokenize(String text) {
+        List<Token> tokens = new ArrayList<>();
+        int i = 0;
+        while (i < text.length()) {
+            if (text.charAt(i) == ' ') {
+                i++;
+                continue;
+            }
+            int end = text.indexOf(' ', i);
+            if (end < 0) end = text.length();
+            int from = i;
+            int to = end;
+            while (from < to && "\"'(".indexOf(text.charAt(from)) >= 0) from++;
+            while (to > from && ".,!?;\"')".indexOf(text.charAt(to - 1)) >= 0) to--;
+            boolean plain = to > from;
+            for (int k = i; k < end; k++) {
+                char c = text.charAt(k);
+                if (c > 127 && Character.isLetter(c)) return null;
+                if (k >= from && k < to && !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z')) plain = false;
+            }
+            if (plain) tokens.add(new Token(from, to, text.substring(from, to)));
+            i = end;
+        }
+        return tokens;
+    }
+
+    private static List<String> inflections(String w) {
+        List<String> forms = new ArrayList<>(List.of(w + "s", w + "es", w + "ed", w + "d", w + "ing", w + "er", w + "r", w + "ly"));
+        String stem = w.substring(0, w.length() - 1);
+        char last = w.charAt(w.length() - 1);
+        if (last == 'e') forms.add(stem + "ing");
+        if (last == 'y') forms.addAll(List.of(stem + "ies", stem + "ied", stem + "ily"));
+        forms.addAll(List.of(w + last + "ing", w + last + "ed", w + last + "er"));
+        return forms;
+    }
+
+    private static List<String> load(String file) {
+        try (InputStream in = Corrector.class.getResourceAsStream("/chatautocorrect/" + file)) {
+            if (in == null) throw new IOException("missing from the jar: " + file);
+            List<String> out = new ArrayList<>();
+            BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+            for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+                if (line.isBlank() || line.startsWith("#")) continue;
+                if (line.contains(":")) out.add(line.trim());
+                else out.addAll(List.of(line.trim().split("\\s+")));
+            }
+            return out;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}

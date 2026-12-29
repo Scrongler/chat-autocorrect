@@ -1,0 +1,15 @@
+# Slang and abbreviations. Never changed, and they say nothing about the language.
+# To add your own, use config/chat-autocorrect-allowed.txt in the game folder instead.
+afaik afk aight aint alr alt alts amirite asap asf atm autoclicker autofarm bbl bc bcs bet bff bffr biome boi bois bozo brb bro bros bruh brudda bsf btw btws
+cap capping cba cct cheugy chillin chonk chonky chungus comin comms congrats coords copium cos cps cringe cuz cya
+dang dawg def deffo delulu dg dia dias dis dms doggo dont dox doxx doxxed dps drip dude dudes dunno dupe duped duper dupes ez ezpz
+fam fax ffs finna fml fps fr frfr froge fyi gang gank ganked gapple gapples gary gg ggs ggwp gimme gj gl glhf glowup gm gmsp gmc gn goated gonna gotcha gotta gratz grats grief griefed griefer griefers griefing grindset gtg gurl gyat gyatt
+haha hahaha hbu hecc heccin hehe heyo heyy heyyy hmm hmmm hmu hopium howdy hru hru idc idek idgaf idk idky idm igh ight ikr ily imma imo inb inv irl istg iykyk
+jk jkjk jus kdr kewl kinda kk kms kool kys lag laggin laggy lagging lemme lessgo lesgo lfg lifesteal lma lmao lmaoo lmaooo lmfao lmk lol loll lolol lolz lowkey highkey luv
+macc malding marketplace meh mhm mid minigame minigames mlg mobs mod modded modpack modpacks mods mkay msg msgs nah nahh nahhh naur nerf nerfed ngl nite noice noob noobs noot nope nopers noty np nty nub nvm nvrm
+ofc oki okie okii omfg omg omw onb oof ooh oop oops oopsie outta overpowered owo
+pearled pearling pfp pls plss plsss plz pog poggers pogchamp ppl prob probs prolly pspsps pvper pvpers pve pwned pwease queued quitted
+rekt rizz rizzed rizzler rn rofl rq rtp rtx sadge sesh sheesh shid shoulda shrek sigma skibidi skid skids skool slay slayed smh smol smp smps snacc sneaky sorta soz spleef srry srs srsly stfu strat strats str sup sus sussy
+tbf tbh tbt teleporter thats thicc tho thot thru thx tmi tmr tmrw tnt tntrun tpa tpahere tpaccept tps tryhard tryharding tryna tsym ttyl twin ty tyfm tysm tyvm
+uhh uhhh uhm ull umm ummm unalive unbreaking uwu ur urself viber vibin vibing waddup wanna wassup watcha wdym weeb weebs welp whatcha whoa wholesome whos whomst wilding wip woah woulda coulda wru wsg wsp wth wtf wya wyd wym
+xd xdd xddd xray yall yap yappin yapping yass yay yeet yeeted yeeting yep yessir yikes ynk yo yolo youre yt yuh yup yw zzz zzzz

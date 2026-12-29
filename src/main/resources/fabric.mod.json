@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "chatautocorrect",
+  "version": "1.1.0",
+  "name": "Chat Autocorrect",
+  "description": "Fixes obvious typos as you type in chat. Leaves names, slang, commands and other languages alone. Ctrl+Z undoes a fix and remembers the word.",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["chatautocorrect.ChatAutocorrect"],
+    "modmenu": ["chatautocorrect.ModMenuIntegration"]
+  },
+  "mixins": ["chatautocorrect.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.19.0",
+    "minecraft": "~26.3",
+    "java": ">=25"
+  },
+  "suggests": { "modmenu": "*" }
+}

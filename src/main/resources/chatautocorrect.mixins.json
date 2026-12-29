@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "chatautocorrect.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["ChatScreenMixin", "EditBoxMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

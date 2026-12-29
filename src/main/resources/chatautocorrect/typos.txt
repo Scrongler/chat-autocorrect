@@ -1,0 +1,75 @@
+# Known typos, always safe to fix.   right: wrong wrong wrong
+the: teh hte
+that: taht thta htat
+this: tihs htis
+they: tehy htey
+then: tehn
+them: tehm
+there: tehre
+their: thier
+these: tehse theese
+with: wiht wtih iwth
+what: waht whta hwat
+when: wehn hwen
+where: wehre hwere
+which: whcih wich whihc
+have: ahve hvae haev
+has: ahs
+and: adn
+you: yuo yoiu oyu
+your: yuor yoru
+just: jsut jstu
+from: fomr rfom
+because: becuase becasue beacuse becouse becaus beacause becuse
+know: konw knwo
+want: wnat awnt
+like: liek lkie
+some: soem smoe
+something: somthing somethign smoething
+someone: somone soemone
+make: amke
+time: tiem
+good: godo
+look: loko
+work: wrok
+think: thikn htink
+thing: thign
+think: tihnk
+friend: freind frend
+believe: beleive belive
+receive: recieve
+weird: wierd
+until: untill
+really: realy raelly relaly
+definitely: definately definetly definitly defiantely
+probably: probaly probly
+tomorrow: tommorow tommorrow tomorow
+separate: seperate
+people: poeple peopel ppeople
+please: plaese pelase
+sorry: sory osrry
+always: alwasy alwyas
+actually: acutally actualy
+before: befoer beofre
+again: agian
+though: thoguh thuogh
+through: throuhg
+thought: thougth thuoght
+should: shoudl shuold
+would: woudl wuold
+could: coudl cuold
+does: deos
+going: giong goign
+doing: doign
+minecraft: minecarft mincraft minecrfat
+diamond: daimond dimaond diamnod
+netherite: neatherite nethrite
+server: servre sevrer
+creeper: creper
+villager: villiger vilager
+surprise: suprise
+beautiful: beatiful beutiful
+interesting: intresting
+different: diffrent
+awesome: awsome
+which: wihch

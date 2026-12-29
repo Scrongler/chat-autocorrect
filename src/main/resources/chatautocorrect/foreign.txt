@@ -1,0 +1,13 @@
+# Very common words in other languages. One of these and the whole message is left alone.
+# Danish, Norwegian, Swedish
+jeg ikke er det der den har hvad hvor hvordan hvorfor kan skal vil ikk ogsa noget nogen meget lige nej tak hej mig sig vi fra ved efter eller som et en jag och inte att vad hur ska mycket han hun hon din mit dit sin godt nok kommer kom gor ogsaa hva hvem
+# German
+ich du ist und nicht das wir ihr sie ein eine einen einem einer mit auf auch aber wenn dann wie wer warum bitte danke ja nein kannst kann habe haben hast sind mein dein kein keine von zu zum zur noch schon mal dem des hier jetzt
+# Dutch
+ je jij het niet een voor maar zijn waar dit heb hebt heeft naar ook geen wel moet goed deze nog
+# French
+je tu il elle nous vous ils les des une est pas que qui quoi dans avec sur mais oui merci bonjour salut suis sont mon moi toi cest ca ce cette tout bien fait
+# Spanish, Portuguese, Italian
+que el los las una unos del por para como pero si muy esta este esto estoy eres soy hola gracias donde cuando porque quiero tengo puedo hacer vamos bueno nao voce uma mas com isso obrigado obrigada tem sao meu minha ele ela di che non sono questo quello perche ciao grazie anche sei hai della nel gli lo la le de da 
+# Polish, Finnish, Turkish, Indonesian
+nie jest tak co jak ale czy sie dla tylko mam masz ja olen sina mina se ei ovat mita bir bu ve sen icin var yok evet hayir yang dan ini itu tidak aku kamu saya untuk dengan bisa ada apa
