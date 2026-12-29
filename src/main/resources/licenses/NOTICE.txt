@@ -1,0 +1,13 @@
+words.txt (in the chatautocorrect folder) is a modified form of these word lists: every word form was
+expanded from the Hunspell files, lowercased, merged, and combined with words from Minecraft's English text.
+
+- en_US: derived from SCOWL by Kevin Atkinson. Copyright and terms: en_US-SCOWL.txt
+- en_GB: by David Bartlett, Brian Kelk, Andrew Brown and Marco A.G. Pinto, under the LGPL.
+  Credits: en_GB-README.txt. License: LGPL-2.1.txt
+
+The dictionary files used were the copies that come with Calibre. The notices are from
+https://github.com/LibreOffice/dictionaries/tree/master/en
+The script that generates words.txt is tools/GenWords.java in
+https://github.com/Scrongler/chat-autocorrect
+
+Minecraft is a trademark of Mojang. This mod is not affiliated with or endorsed by Mojang or Microsoft.
