@@ -1,5 +1,7 @@
 # Chat Autocorrect
 
+![Chat Autocorrect turning "wher is teh vilage" into "where is the village"](docs/banner.png)
+
 A client-side Fabric mod for Minecraft Java 26.3 that fixes obvious typos in chat.
 
 - Typos are fixed when you press space, and underlined briefly. The last word is fixed on Enter.
