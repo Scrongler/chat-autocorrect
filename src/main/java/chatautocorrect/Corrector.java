@@ -185,12 +185,27 @@ public final class Corrector {
 
             int end = start + fix.to().length();
             int delta = fix.from().length() - fix.to().length();
-            fixes.replaceAll(f -> f.start() > start ? new Fix(f.start() + delta, f.from(), f.to()) : f);
+            shiftAfter(fixes, start, delta);
             String restored = text.substring(0, start) + fix.from() + text.substring(end);
             int moved = cursor >= end ? cursor + delta : Math.min(cursor, start + fix.from().length());
             return new Undone(restored, moved, fix);
         }
         return null;
+    }
+
+    /** Moves the fixes that come after {@code position}, once the text there has grown or shrunk. */
+    public static void shiftAfter(List<Fix> fixes, int position, int delta) {
+        fixes.replaceAll(f -> f.start() > position ? new Fix(f.start() + delta, f.from(), f.to()) : f);
+    }
+
+    /** Drops fixes whose word is no longer anywhere in the line, so that typing it again isn't undone. */
+    public static void forgetGone(List<Fix> fixes, String text) {
+        fixes.removeIf(f -> {
+            for (int i = text.indexOf(f.to()); i >= 0; i = text.indexOf(f.to(), i + 1)) {
+                if (isAt(text, f.to(), i)) return false;
+            }
+            return true;
+        });
     }
 
     /** True if {@code word} stands on its own at {@code start}. */
@@ -240,21 +255,26 @@ public final class Corrector {
 
         String target = typos.get(w);
         if (target != null) {
-            if (unknown > english || names.stream().anyMatch(n -> n.startsWith(w))) return null;
+            if (unknown > english || names.stream().anyMatch(n -> n.startsWith(w) || w.length() >= 4 && n.contains(w))) return null;
         } else if (level.atLeast(Level.HIGH)) {
             if (w.length() < 3 || common.contains(w) || hasTripleLetter(w) || isName(w, names)) return null;
             if (unknown > english) return null;
             target = likeliest(w);
+            // Weighing more words can turn Medium's one answer into a tie, so fall back to it.
+            if (target == null) target = cautious(w, english, unknown);
             if (target == null) return null;
         } else {
-            if (!level.atLeast(Level.MEDIUM) || w.length() < 4 || known.contains(w) || hasTripleLetter(w)) return null;
-            // A guess needs a message that is clearly English without counting this word.
-            if (english < 2 || english < 2 * (unknown - 1)) return null;
-            if (isName(w, names)) return null;
-            target = guess(w);
+            if (!level.atLeast(Level.MEDIUM) || hasTripleLetter(w) || isName(w, names)) return null;
+            target = cautious(w, english, unknown);
             if (target == null) return null;
         }
         return capital ? Character.toUpperCase(target.charAt(0)) + target.substring(1) : target;
+    }
+
+    /** Medium's guess. It needs a message that is clearly English without counting this word. */
+    private String cautious(String w, int english, int unknown) {
+        if (w.length() < 4 || known.contains(w) || english < 2 || english < 2 * (unknown - 1)) return null;
+        return guess(w);
     }
 
     /**
@@ -262,7 +282,8 @@ public final class Corrector {
      * {@code w} is probably what was meant or two words are too close to call.
      */
     private String likeliest(String w) {
-        if (w.length() < 3 || common.contains(w)) return null;
+        // Longer than any word worth guessing, and the work grows fast enough to run out of memory.
+        if (w.length() < 3 || w.length() > 20 || common.contains(w)) return null;
         String key = reach + " " + w;
         if (!guesses.containsKey(key)) {
             if (guesses.size() > 2000) guesses.clear();

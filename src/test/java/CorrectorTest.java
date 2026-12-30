@@ -51,6 +51,7 @@ class CorrectorTest {
         allowing();
         undoing();
         saving();
+        reviewed();
         listsDoNotOverlap();
         randomTypos();
         if (args.length > 0) {
@@ -168,6 +169,21 @@ class CorrectorTest {
         strict.setLevel(Level.VERY_STRICT);
         String unsure = "i think you have diamnds zxqvrt";
         check("no capitals with an unknown word", "i think you have diamonds zxqvrt", strict.correct(unsure, unsure.length(), true, PLAYERS).text());
+    }
+
+    static void reviewed() {
+        String mash = "can you see the " + "qzxkvjwf".repeat(30);
+        at(Level.VERY_STRICT, mash, mash);
+        at(Level.HIGH, "what is the poin of this", "what is the point of this");
+        Corrector own = new Corrector();
+        String named = "give it to creper pls";
+        check("part of a name", named, own.correct(named, named.length(), true, List.of("skycreper")).text());
+
+        var fixes = new ArrayList<>(List.of(new Corrector.Fix(2, "teh", "the"), new Corrector.Fix(10, "diamnds", "diamonds")));
+        Corrector.shiftAfter(fixes, 2, 3);
+        check("later fixes move", "2 13", fixes.get(0).start() + " " + fixes.get(1).start());
+        Corrector.forgetGone(fixes, "i there diamonds");
+        check("a word typed over is forgotten", "[diamonds]", fixes.stream().map(Corrector.Fix::to).toList().toString());
     }
 
     static void saving() throws Exception {

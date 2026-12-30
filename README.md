@@ -6,6 +6,7 @@ A client-side Fabric mod for Minecraft Java 26.3 that fixes obvious typos in cha
 
 - Typos are fixed when you press space, and underlined briefly. The last word is fixed on Enter.
 - Ctrl+Z undoes a fix and never changes that word again (`config/chat-autocorrect-allowed.txt`).
+  An added capital stays undone for that message only. The last word, fixed on Enter, is sent at once and can't be undone.
 - It leaves alone commands (except the message in `/msg`, `/message`, `/w` and `/r`), player names, slang, other languages and anything it is unsure about.
 - Its settings, through Mod Menu, have five levels: Off, Light (common typos only), Medium (the default),
   High (much more guessing, including short messages, and apostrophes) and Very strict (also capitals and casual spellings).

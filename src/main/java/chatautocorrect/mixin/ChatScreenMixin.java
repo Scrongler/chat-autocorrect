@@ -19,7 +19,12 @@ abstract class ChatScreenMixin {
 
     @Inject(method = "init", at = @At("TAIL"))
     private void chatautocorrect$opened(CallbackInfo ci) {
-        ChatAutocorrect.chatOpened(input);
+        ChatAutocorrect.chatOpened(this, input);
+    }
+
+    @Inject(method = "moveInHistory", at = @At("TAIL"))
+    private void chatautocorrect$recalled(int direction, CallbackInfo ci) {
+        ChatAutocorrect.forget();
     }
 
     @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)

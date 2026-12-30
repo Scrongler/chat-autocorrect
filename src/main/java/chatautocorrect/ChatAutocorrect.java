@@ -28,6 +28,8 @@ public final class ChatAutocorrect implements ClientModInitializer {
     /** Set when an added capital is undone, until the next message. */
     private static boolean keepCase;
     private static EditBox chatBox;
+    /** The chat screen the fixes belong to. */
+    private static Object chatScreen;
     /** Fixes in the current message, oldest first, for undo and the highlight. */
     private static final List<Fix> fixes = new ArrayList<>();
     private static List<Fix> highlighted = List.of();
@@ -67,8 +69,16 @@ public final class ChatAutocorrect implements ClientModInitializer {
         corrector.setLevel(level);
     }
 
-    public static void chatOpened(EditBox input) {
+    public static void chatOpened(Object screen, EditBox input) {
         chatBox = input;
+        // Resizing the window sets the same screen up again, with the same text.
+        if (screen == chatScreen) return;
+        chatScreen = screen;
+        forget();
+    }
+
+    /** The line was sent or swapped for another one, so the old fixes don't apply to it. */
+    public static void forget() {
         fixes.clear();
         highlighted = List.of();
         keepCase = false;
@@ -81,7 +91,7 @@ public final class ChatAutocorrect implements ClientModInitializer {
         if (result.fixes().isEmpty() || result.text().length() > MAX_LENGTH) return;
 
         for (Fix fix : result.fixes()) {
-            shiftFixesAfter(fix.start(), fix.to().length() - fix.from().length());
+            Corrector.shiftAfter(fixes, fix.start(), fix.to().length() - fix.from().length());
             fixes.add(fix);
         }
         box.setValue(result.text());
@@ -113,7 +123,10 @@ public final class ChatAutocorrect implements ClientModInitializer {
     }
 
     public static void drawHighlight(GuiGraphicsExtractor graphics) {
-        if (chatBox == null || highlighted.isEmpty()) return;
+        if (chatBox == null) return;
+        // Runs every frame, so it notices a word as soon as it is deleted or typed over.
+        Corrector.forgetGone(fixes, chatBox.getValue());
+        if (highlighted.isEmpty()) return;
         if (System.currentTimeMillis() > highlightUntil) {
             highlighted = List.of();
             return;
@@ -127,10 +140,6 @@ public final class ChatAutocorrect implements ClientModInitializer {
             if (chatBox.getScreenX(text.length()) > chatBox.getX() + chatBox.getInnerWidth()) return;
             graphics.fill(left, chatBox.getY() + 9, right, chatBox.getY() + 10, HIGHLIGHT_COLOR);
         }
-    }
-
-    private static void shiftFixesAfter(int position, int delta) {
-        fixes.replaceAll(f -> f.start() > position ? new Fix(f.start() + delta, f.from(), f.to()) : f);
     }
 
     private static void remember(String word) {

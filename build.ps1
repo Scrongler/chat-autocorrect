@@ -48,7 +48,8 @@ $index = (Get-Content "$prism\meta\net.minecraft\26.3.json" -Raw | ConvertFrom-J
 $objects = (Get-Content "$prism\assets\indexes\$index.json" -Raw | ConvertFrom-Json).objects
 foreach ($lang in 'da_dk','de_de','es_es','fr_fr','nl_nl','sv_se','it_it','pt_br','pl_pl','no_no','fi_fi','tr_tr','id_id','en_gb') {
     $hash = $objects."minecraft/lang/$lang.json".hash
-    if ($hash) { Copy-Item "$prism\assets\objects\$($hash.Substring(0,2))\$hash" "build\lang\$lang.json" }
+    if (-not $hash) { throw "Minecraft has no $lang translation to test with" }
+    Copy-Item "$prism\assets\objects\$($hash.Substring(0,2))\$hash" "build\lang\$lang.json"
 }
 & "$jdk\javac.exe" -encoding UTF-8 -cp build\classes -d build\test src\test\java\CorrectorTest.java
 Assert-Ok 'Compile tests'
