@@ -58,8 +58,6 @@ public final class Corrector {
     private final Set<String> known = new HashSet<>();
     /** Everyday words: the only things a guess may turn into. */
     private final Set<String> common = new HashSet<>();
-    /** {@link #common} without the generated forms, which are too odd to guess when short. */
-    private final Set<String> base = new HashSet<>();
     /** English words that are also words in other languages, so they prove nothing. */
     private final Set<String> ambiguous = new HashSet<>();
     private final Set<String> slang = new HashSet<>();
@@ -72,12 +70,11 @@ public final class Corrector {
         slang.addAll(load("slang.txt"));
         foreign.addAll(load("foreign.txt"));
         ambiguous.addAll(load("ambiguous.txt"));
-        base.addAll(load("common.txt"));
         for (String line : load("frequency.txt")) {
             String[] parts = line.trim().split(" ");
             if (parts.length == 2) frequency.put(parts[0], Integer.parseInt(parts[1]));
         }
-        for (String word : base) {
+        for (String word : load("common.txt")) {
             common.add(word);
             for (String form : inflections(word)) {
                 if (known.contains(form)) common.add(form);
@@ -154,26 +151,14 @@ public final class Corrector {
             }
         }
 
-        List<String> words = new ArrayList<>();
-        // Unrecognised words that are still there once the fixes are made.
-        int left = unknown;
-        for (Token token : tokens) {
-            String w = token.word.toLowerCase(Locale.ROOT);
-            String fixed = !sending && token.end >= cursor ? null
-                : fix(token, tokens.getFirst() == token, english, unknown, names);
-            if (fixed != null && w.length() > 1 && !known.contains(w) && !slang.contains(w)
-                && !typos.containsKey(w) && !CONTRACTIONS.containsKey(w)) left--;
-            words.add(fixed);
-        }
-
         StringBuilder out = new StringBuilder(text);
         List<Fix> fixes = new ArrayList<>();
         int shift = 0;
         for (int i = 0; i < tokens.size(); i++) {
             Token token = tokens.get(i);
             if (!sending && token.end >= cursor) continue;
-            String fixed = words.get(i);
-            if (level == Level.VERY_STRICT && !keepCase && english >= 2 && left <= 0) {
+            String fixed = fix(token, i == 0, english, unknown, names);
+            if (level == Level.VERY_STRICT && !keepCase && english >= 2 && unknown == 0) {
                 boolean startsMessage = i == 0 && text.substring(0, token.start).chars().allMatch(c -> " \"'(".indexOf(c) >= 0);
                 String capitalized = capitalize(token.word, fixed, startsMessage, names);
                 if (capitalized != null) fixed = capitalized;
@@ -187,6 +172,43 @@ public final class Corrector {
         }
         if (fixes.isEmpty()) return unchanged;
         return new Result(out.toString(), Math.min(cursor + shift, out.length()), fixes);
+    }
+
+    public record Undone(String text, int cursor, Fix fix) {}
+
+    /** Puts the newest fix that can still be found back, taking it off {@code fixes}. Null if there is none. */
+    public static Undone undo(String text, int cursor, List<Fix> fixes) {
+        while (!fixes.isEmpty()) {
+            Fix fix = fixes.removeLast();
+            int start = isAt(text, fix.to(), fix.start()) ? fix.start() : onlyPlace(text, fix.to());
+            if (start < 0) continue; // edited since, so there is nothing to put back
+
+            int end = start + fix.to().length();
+            int delta = fix.from().length() - fix.to().length();
+            fixes.replaceAll(f -> f.start() > start ? new Fix(f.start() + delta, f.from(), f.to()) : f);
+            String restored = text.substring(0, start) + fix.from() + text.substring(end);
+            int moved = cursor >= end ? cursor + delta : Math.min(cursor, start + fix.from().length());
+            return new Undone(restored, moved, fix);
+        }
+        return null;
+    }
+
+    /** True if {@code word} stands on its own at {@code start}. */
+    public static boolean isAt(String text, String word, int start) {
+        int end = start + word.length();
+        return start >= 0 && text.startsWith(word, start) && (start == 0 || !Character.isLetter(text.charAt(start - 1)))
+            && (end == text.length() || !Character.isLetter(text.charAt(end)));
+    }
+
+    /** Where the word is, but only if it is there once: with two, it could be the wrong one. */
+    private static int onlyPlace(String text, String word) {
+        int found = -1;
+        for (int i = text.indexOf(word); i >= 0; i = text.indexOf(word, i + 1)) {
+            if (!isAt(text, word, i)) continue;
+            if (found >= 0) return -1;
+            found = i;
+        }
+        return found;
     }
 
     /** "i" becomes "I", and the message starts with a capital. Null if there is nothing to add. */
@@ -323,12 +345,11 @@ public final class Corrector {
 
     /** The one everyday word a single plausible slip away, or null if there is none or more than one. */
     private String guess(String w) {
-        boolean keepCasual = level != Level.VERY_STRICT;
         // "nothin" and "goin" are how people talk, not typos.
-        if (w.endsWith("in") && known.contains(w + "g")) return keepCasual || !common.contains(w + "g") ? null : w + "g";
+        if (w.endsWith("in") && known.contains(w + "g")) return null;
         int n = w.length();
         // "pleasee" is stretched on purpose, or too close to call.
-        if (keepCasual && w.charAt(n - 1) == w.charAt(n - 2) && known.contains(w.substring(0, n - 1))) return null;
+        if (w.charAt(n - 1) == w.charAt(n - 2) && known.contains(w.substring(0, n - 1))) return null;
         Set<String> found = new HashSet<>();
         // The first letter is almost never the typo, and keeping it avoids most wild guesses.
         for (int i = 1; i < n; i++) {
@@ -352,8 +373,7 @@ public final class Corrector {
     }
 
     private void add(Set<String> found, String candidate) {
-        if (common.contains(candidate)
-                && (candidate.length() >= 5 || level.atLeast(Level.HIGH) && candidate.length() == 4 && base.contains(candidate))) found.add(candidate);
+        if (candidate.length() >= 5 && common.contains(candidate)) found.add(candidate);
     }
 
     private static boolean easilyConfused(char a, char b) {

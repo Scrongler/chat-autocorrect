@@ -1,5 +1,6 @@
 import chatautocorrect.Corrector;
 import chatautocorrect.Level;
+import chatautocorrect.Saved;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.Normalizer;
@@ -48,6 +49,8 @@ class CorrectorTest {
         typing();
         levels();
         allowing();
+        undoing();
+        saving();
         listsDoNotOverlap();
         randomTypos();
         if (args.length > 0) {
@@ -149,6 +152,40 @@ class CorrectorTest {
         own.allow("trde");
         String text = "teh thing you want to trde with";
         check("allowed words", text, own.correct(text, text.length(), true, PLAYERS).text());
+    }
+
+    static void undoing() {
+        var fixes = new ArrayList<>(List.of(new Corrector.Fix(0, "teh", "the"), new Corrector.Fix(4, "diamnds", "diamonds")));
+        var last = Corrector.undo("the diamonds", 12, fixes);
+        check("undo last", "the diamnds|11", last.text() + "|" + last.cursor());
+        // Typing earlier in the line moves the word; it is still found.
+        check("undo after typing before it", "hey teh diamnds", Corrector.undo("hey the diamnds", 15, fixes).text());
+        check("nothing left", "null", "" + Corrector.undo("teh", 3, fixes));
+        var gone = new ArrayList<>(List.of(new Corrector.Fix(0, "teh", "the")));
+        check("two candidates, so neither", "null", "" + Corrector.undo("a the or the", 0, gone));
+
+        Corrector strict = new Corrector();
+        strict.setLevel(Level.VERY_STRICT);
+        String unsure = "i think you have diamnds zxqvrt";
+        check("no capitals with an unknown word", "i think you have diamonds zxqvrt", strict.correct(unsure, unsure.length(), true, PLAYERS).text());
+    }
+
+    static void saving() throws Exception {
+        Path config = Files.createTempDirectory("autocorrect");
+        check("default level", "MEDIUM", "" + Saved.level(config));
+        Files.writeString(config.resolve("chat-autocorrect-disabled"), "x");
+        check("old off setting", "OFF", "" + Saved.level(config));
+        Saved.saveLevel(config, Level.HIGH);
+        check("saved level", "HIGH false", Saved.level(config) + " " + Files.exists(config.resolve("chat-autocorrect-disabled")));
+        check("new word file", "[]", "" + Saved.allowed(config));
+        Files.writeString(config.resolve("chat-autocorrect-allowed.txt"), "smol");
+        Saved.remember(config, "yeet");
+        Saved.remember(config, "bussin");
+        check("no glued words", "[smol, yeet, bussin]", "" + Saved.allowed(config));
+        try (var files = Files.list(config)) {
+            for (Path file : files.toList()) Files.delete(file);
+        }
+        Files.delete(config);
     }
 
     static void listsDoNotOverlap() throws Exception {

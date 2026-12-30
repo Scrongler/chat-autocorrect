@@ -2,9 +2,7 @@ package chatautocorrect;
 
 import chatautocorrect.Corrector.Fix;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -20,10 +18,7 @@ import org.slf4j.LoggerFactory;
 /** Connects the {@link Corrector} to the chat box. */
 public final class ChatAutocorrect implements ClientModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger("chatautocorrect");
-    private static final Path ALLOWED = FabricLoader.getInstance().getConfigDir().resolve("chat-autocorrect-allowed.txt");
-    private static final Path LEVEL = FabricLoader.getInstance().getConfigDir().resolve("chat-autocorrect-level");
-    /** How version 1.1 saved "off". */
-    private static final Path DISABLED = FabricLoader.getInstance().getConfigDir().resolve("chat-autocorrect-disabled");
+    private static final Path CONFIG = FabricLoader.getInstance().getConfigDir();
     private static final long HIGHLIGHT_MS = 1500;
     private static final int HIGHLIGHT_COLOR = 0xFF55FF55;
     private static final int MAX_LENGTH = 256;
@@ -43,15 +38,9 @@ public final class ChatAutocorrect implements ClientModInitializer {
         corrector = new Corrector();
         loadLevel();
         try {
-            if (Files.notExists(ALLOWED)) {
-                Files.createDirectories(ALLOWED.getParent());
-                Files.writeString(ALLOWED, "# Words Chat Autocorrect must never change, one per line. Ctrl+Z in chat adds to this list.\n");
-            }
-            for (String line : Files.readAllLines(ALLOWED)) {
-                if (!line.isBlank() && !line.startsWith("#")) corrector.allow(line.trim());
-            }
+            Saved.allowed(CONFIG).forEach(corrector::allow);
         } catch (IOException e) {
-            LOGGER.warn("Could not read {}", ALLOWED, e);
+            LOGGER.warn("Could not read the allowed words in {}", CONFIG, e);
         }
     }
 
@@ -63,19 +52,17 @@ public final class ChatAutocorrect implements ClientModInitializer {
         level = value;
         corrector.setLevel(value);
         try {
-            Files.writeString(LEVEL, value.name() + "\n");
-            Files.deleteIfExists(DISABLED);
+            Saved.saveLevel(CONFIG, value);
         } catch (IOException e) {
-            LOGGER.warn("Could not save the level to {}", LEVEL, e);
+            LOGGER.warn("Could not save the level in {}", CONFIG, e);
         }
     }
 
     private static void loadLevel() {
         try {
-            if (Files.exists(LEVEL)) level = Level.valueOf(Files.readString(LEVEL).trim());
-            else if (Files.exists(DISABLED)) level = Level.OFF;
+            level = Saved.level(CONFIG);
         } catch (IOException | IllegalArgumentException e) {
-            LOGGER.warn("Could not read the level from {}, using {}", LEVEL, level, e);
+            LOGGER.warn("Could not read the level in {}, using {}", CONFIG, level, e);
         }
         corrector.setLevel(level);
     }
@@ -112,24 +99,17 @@ public final class ChatAutocorrect implements ClientModInitializer {
 
     /** Puts the last fixed word back and never touches that word again. */
     public static boolean undo() {
-        while (chatBox != null && !fixes.isEmpty()) {
-            Fix fix = fixes.removeLast();
-            String text = chatBox.getValue();
-            if (!isStillThere(fix, text)) continue; // edited since, so there is nothing to put back
-
-            int end = fix.start() + fix.to().length();
-            int delta = fix.from().length() - fix.to().length();
-            int cursor = chatBox.getCursorPosition();
-            chatBox.setValue(text.substring(0, fix.start()) + fix.from() + text.substring(end));
-            chatBox.moveCursorTo(cursor >= end ? cursor + delta : Math.min(cursor, fix.start() + fix.from().length()), false);
-            shiftFixesAfter(fix.start(), delta);
-            highlighted = List.of();
-            // Undoing a capital shouldn't stop the word itself being checked in later messages.
-            if (fix.from().equalsIgnoreCase(fix.to())) keepCase = true;
-            else remember(fix.from().toLowerCase(Locale.ROOT));
-            return true;
-        }
-        return false;
+        if (chatBox == null) return false;
+        Corrector.Undone undone = Corrector.undo(chatBox.getValue(), chatBox.getCursorPosition(), fixes);
+        if (undone == null) return false;
+        chatBox.setValue(undone.text());
+        chatBox.moveCursorTo(undone.cursor(), false);
+        highlighted = List.of();
+        Fix fix = undone.fix();
+        // Undoing a capital shouldn't stop the word itself being checked in later messages.
+        if (fix.from().equalsIgnoreCase(fix.to())) keepCase = true;
+        else remember(fix.from().toLowerCase(Locale.ROOT));
+        return true;
     }
 
     public static void drawHighlight(GuiGraphicsExtractor graphics) {
@@ -140,18 +120,13 @@ public final class ChatAutocorrect implements ClientModInitializer {
         }
         String text = chatBox.getValue();
         for (Fix fix : highlighted) {
-            if (!isStillThere(fix, text)) continue;
+            if (!Corrector.isAt(text, fix.to(), fix.start())) continue;
             int left = chatBox.getScreenX(fix.start());
             int right = chatBox.getScreenX(fix.start() + fix.to().length());
             // A message longer than the box scrolls, and then these positions no longer line up.
             if (chatBox.getScreenX(text.length()) > chatBox.getX() + chatBox.getInnerWidth()) return;
             graphics.fill(left, chatBox.getY() + 9, right, chatBox.getY() + 10, HIGHLIGHT_COLOR);
         }
-    }
-
-    private static boolean isStillThere(Fix fix, String text) {
-        int end = fix.start() + fix.to().length();
-        return text.startsWith(fix.to(), fix.start()) && (end == text.length() || !Character.isLetter(text.charAt(end)));
     }
 
     private static void shiftFixesAfter(int position, int delta) {
@@ -161,9 +136,9 @@ public final class ChatAutocorrect implements ClientModInitializer {
     private static void remember(String word) {
         corrector.allow(word);
         try {
-            Files.writeString(ALLOWED, word + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            Saved.remember(CONFIG, word);
         } catch (IOException e) {
-            LOGGER.warn("Could not save {} to {}", word, ALLOWED, e);
+            LOGGER.warn("Could not save {} in {}", word, CONFIG, e);
         }
     }
 
