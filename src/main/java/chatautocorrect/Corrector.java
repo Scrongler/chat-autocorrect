@@ -176,12 +176,12 @@ public final class Corrector {
 
     public record Undone(String text, int cursor, Fix fix) {}
 
-    /** Puts the newest fix that can still be found back, taking it off {@code fixes}. Null if there is none. */
+    /** Puts the newest fix that is still there back, taking it off {@code fixes}. Null if there is none. */
     public static Undone undo(String text, int cursor, List<Fix> fixes) {
         while (!fixes.isEmpty()) {
             Fix fix = fixes.removeLast();
-            int start = isAt(text, fix.to(), fix.start()) ? fix.start() : onlyPlace(text, fix.to());
-            if (start < 0) continue; // edited since, so there is nothing to put back
+            int start = fix.start();
+            if (!isAt(text, fix.to(), start)) continue; // edited since, so there is nothing to put back
 
             int end = start + fix.to().length();
             int delta = fix.from().length() - fix.to().length();
@@ -198,14 +198,24 @@ public final class Corrector {
         fixes.replaceAll(f -> f.start() > position ? new Fix(f.start() + delta, f.from(), f.to()) : f);
     }
 
-    /** Drops fixes whose word is no longer anywhere in the line, so that typing it again isn't undone. */
-    public static void forgetGone(List<Fix> fixes, String text) {
-        fixes.removeIf(f -> {
-            for (int i = text.indexOf(f.to()); i >= 0; i = text.indexOf(f.to(), i + 1)) {
-                if (isAt(text, f.to(), i)) return false;
-            }
-            return true;
-        });
+    /**
+     * Keeps the fixes pointing at their words when the line is edited from {@code before} to {@code after},
+     * leaving the cursor at {@code cursor}. A fix whose own letters were edited is dropped.
+     */
+    public static void follow(List<Fix> fixes, String before, String after, int cursor) {
+        int shortest = Math.min(before.length(), after.length());
+        // An edit ends at the cursor, which tells apart a word typed just before the same word.
+        int tail = 0;
+        while (tail < Math.min(shortest, after.length() - cursor)
+            && before.charAt(before.length() - 1 - tail) == after.charAt(after.length() - 1 - tail)) tail++;
+        int head = 0;
+        while (head < shortest - tail && before.charAt(head) == after.charAt(head)) head++;
+
+        int changedFrom = head;
+        int changedTo = before.length() - tail;
+        int delta = after.length() - before.length();
+        fixes.removeIf(f -> f.start() < changedTo && f.start() + f.to().length() > changedFrom);
+        fixes.replaceAll(f -> f.start() >= changedTo ? new Fix(f.start() + delta, f.from(), f.to()) : f);
     }
 
     /** True if {@code word} stands on its own at {@code start}. */
@@ -213,17 +223,6 @@ public final class Corrector {
         int end = start + word.length();
         return start >= 0 && text.startsWith(word, start) && (start == 0 || !Character.isLetter(text.charAt(start - 1)))
             && (end == text.length() || !Character.isLetter(text.charAt(end)));
-    }
-
-    /** Where the word is, but only if it is there once: with two, it could be the wrong one. */
-    private static int onlyPlace(String text, String word) {
-        int found = -1;
-        for (int i = text.indexOf(word); i >= 0; i = text.indexOf(word, i + 1)) {
-            if (!isAt(text, word, i)) continue;
-            if (found >= 0) return -1;
-            found = i;
-        }
-        return found;
     }
 
     /** "i" becomes "I", and the message starts with a capital. Null if there is nothing to add. */

@@ -159,11 +159,17 @@ class CorrectorTest {
         var fixes = new ArrayList<>(List.of(new Corrector.Fix(0, "teh", "the"), new Corrector.Fix(4, "diamnds", "diamonds")));
         var last = Corrector.undo("the diamonds", 12, fixes);
         check("undo last", "the diamnds|11", last.text() + "|" + last.cursor());
-        // Typing earlier in the line moves the word; it is still found.
-        check("undo after typing before it", "hey teh diamnds", Corrector.undo("hey the diamnds", 15, fixes).text());
-        check("nothing left", "null", "" + Corrector.undo("teh", 3, fixes));
-        var gone = new ArrayList<>(List.of(new Corrector.Fix(0, "teh", "the")));
-        check("two candidates, so neither", "null", "" + Corrector.undo("a the or the", 0, gone));
+        check("nothing left", "null", "" + Corrector.undo("teh", 3, new ArrayList<>(List.of(new Corrector.Fix(0, "teh", "the")))));
+
+        // Typing before a fixed word moves it, even when the same word is typed in front of it.
+        check("typed before", "4", followed("the cat", "the the cat", 4));
+        check("typed at the start", "4", followed("the cat", "hey the cat", 4));
+        // A stray letter next to it, taken back again, changes nothing.
+        check("stray letter", "0", followed("the", "then", 4));
+        check("taken back", "0", followed("then", "the", 3));
+        // Deleting or editing the word itself drops the fix, although another "the" is there.
+        check("deleted", "gone", followed("the dog near the house", " dog near the house", 0));
+        check("edited", "gone", followed("the", "th", 2));
 
         Corrector strict = new Corrector();
         strict.setLevel(Level.VERY_STRICT);
@@ -182,8 +188,13 @@ class CorrectorTest {
         var fixes = new ArrayList<>(List.of(new Corrector.Fix(2, "teh", "the"), new Corrector.Fix(10, "diamnds", "diamonds")));
         Corrector.shiftAfter(fixes, 2, 3);
         check("later fixes move", "2 13", fixes.get(0).start() + " " + fixes.get(1).start());
-        Corrector.forgetGone(fixes, "i there diamonds");
-        check("a word typed over is forgotten", "[diamonds]", fixes.stream().map(Corrector.Fix::to).toList().toString());
+    }
+
+    /** Where a fix on the first "the" ends up after an edit. */
+    static String followed(String before, String after, int cursor) {
+        var fixes = new ArrayList<>(List.of(new Corrector.Fix(0, "teh", "the")));
+        Corrector.follow(fixes, before, after, cursor);
+        return fixes.isEmpty() ? "gone" : "" + fixes.getFirst().start();
     }
 
     static void saving() throws Exception {

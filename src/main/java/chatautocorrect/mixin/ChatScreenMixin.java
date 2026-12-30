@@ -22,9 +22,15 @@ abstract class ChatScreenMixin {
         ChatAutocorrect.chatOpened(this, input);
     }
 
-    @Inject(method = "moveInHistory", at = @At("TAIL"))
+    @Inject(method = "moveInHistory", at = @At("HEAD"))
+    private void chatautocorrect$leaving(int direction, CallbackInfo ci) {
+        ChatAutocorrect.track();
+    }
+
+    // RETURN, not TAIL: going back down to the draft returns early.
+    @Inject(method = "moveInHistory", at = @At("RETURN"))
     private void chatautocorrect$recalled(int direction, CallbackInfo ci) {
-        ChatAutocorrect.forget();
+        ChatAutocorrect.recalled();
     }
 
     @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)

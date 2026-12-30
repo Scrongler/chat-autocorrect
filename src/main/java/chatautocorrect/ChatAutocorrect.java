@@ -32,6 +32,11 @@ public final class ChatAutocorrect implements ClientModInitializer {
     private static Object chatScreen;
     /** Fixes in the current message, oldest first, for undo and the highlight. */
     private static final List<Fix> fixes = new ArrayList<>();
+    /** The line that the positions in {@link #fixes} refer to. */
+    private static String seen = "";
+    /** The draft and its fixes, while an older message is being looked at. */
+    private static String draft;
+    private static List<Fix> draftFixes;
     private static List<Fix> highlighted = List.of();
     private static long highlightUntil;
 
@@ -77,15 +82,42 @@ public final class ChatAutocorrect implements ClientModInitializer {
         forget();
     }
 
-    /** The line was sent or swapped for another one, so the old fixes don't apply to it. */
-    public static void forget() {
+    /** Starts again for a new message. */
+    private static void forget() {
+        seen = chatBox.getValue();
+        draft = null;
         fixes.clear();
         highlighted = List.of();
         keepCase = false;
     }
 
+    /** Moves the fixes along with whatever has been typed or deleted since the last look. */
+    public static void track() {
+        String now = chatBox.getValue();
+        if (now.equals(seen)) return;
+        Corrector.follow(fixes, seen, now, chatBox.getCursorPosition());
+        seen = now;
+    }
+
+    /** Up or Down swapped the whole line for another message. */
+    public static void recalled() {
+        if (chatBox.getValue().equals(seen)) return; // there was nothing further that way
+        if (draft == null) {
+            draft = seen;
+            draftFixes = List.copyOf(fixes);
+        }
+        fixes.clear();
+        seen = chatBox.getValue();
+        if (seen.equals(draft)) {
+            fixes.addAll(draftFixes);
+            draft = null;
+        }
+        highlighted = List.of();
+    }
+
     public static void spaceTyped(EditBox box) {
         if (box != chatBox) return;
+        track();
         String before = box.getValue();
         Corrector.Result result = corrector.correct(before, box.getCursorPosition(), false, playerNames(), keepCase);
         if (result.fixes().isEmpty() || result.text().length() > MAX_LENGTH) return;
@@ -95,6 +127,7 @@ public final class ChatAutocorrect implements ClientModInitializer {
             fixes.add(fix);
         }
         box.setValue(result.text());
+        seen = result.text();
         box.moveCursorTo(result.cursor(), false);
         highlighted = result.fixes();
         highlightUntil = System.currentTimeMillis() + HIGHLIGHT_MS;
@@ -103,6 +136,7 @@ public final class ChatAutocorrect implements ClientModInitializer {
     public static String sending(String message) {
         String fixed = corrector.correct(message, message.length(), true, playerNames(), keepCase).text();
         fixes.clear();
+        draft = null;
         keepCase = false;
         return fixed.length() > MAX_LENGTH ? message : fixed;
     }
@@ -110,9 +144,11 @@ public final class ChatAutocorrect implements ClientModInitializer {
     /** Puts the last fixed word back and never touches that word again. */
     public static boolean undo() {
         if (chatBox == null) return false;
+        track();
         Corrector.Undone undone = Corrector.undo(chatBox.getValue(), chatBox.getCursorPosition(), fixes);
         if (undone == null) return false;
         chatBox.setValue(undone.text());
+        seen = undone.text();
         chatBox.moveCursorTo(undone.cursor(), false);
         highlighted = List.of();
         Fix fix = undone.fix();
@@ -124,8 +160,8 @@ public final class ChatAutocorrect implements ClientModInitializer {
 
     public static void drawHighlight(GuiGraphicsExtractor graphics) {
         if (chatBox == null) return;
-        // Runs every frame, so it notices a word as soon as it is deleted or typed over.
-        Corrector.forgetGone(fixes, chatBox.getValue());
+        // Runs every frame, so edits are followed one at a time.
+        track();
         if (highlighted.isEmpty()) return;
         if (System.currentTimeMillis() > highlightUntil) {
             highlighted = List.of();
