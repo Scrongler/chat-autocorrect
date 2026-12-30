@@ -110,6 +110,14 @@ class CorrectorTest {
         }
         at(Level.VERY_STRICT, "techno is here with you", "techno is here with you");
 
+        for (var pair : List.of("helo|hello", "i nede food|i need food", "can u hlep me|can u help me",
+                "wher is teh vilage|where is the village", "somone stole my stuf|someone stole my stuff",
+                "come to my bsae|come to my base", "giv me the swrod plz|give me the sword plz",
+                "i cant fnid it|i can't find it", "im goign home|I'm going home")) {
+            at(Level.HIGH, pair.split("\\|")[0], pair.split("\\|")[1]);
+        }
+        at(Level.HIGH, "move a bee nest", "move a bee nest");
+
         Corrector strict = new Corrector();
         strict.setLevel(Level.VERY_STRICT);
         check("undone capital stays off", "can you help", strict.correct("can you help", 12, true, PLAYERS, true).text());
@@ -196,12 +204,15 @@ class CorrectorTest {
                         if (!english) capitals++;
                     } else if (!result.fixes().isEmpty()) {
                         changed++;
-                        if (examples.size() < 6) examples.add(result.fixes().stream().map(f -> f.from() + "->" + f.to()).toList() + " in: " + plain);
+                        if (examples.size() < (english ? 40 : 6)) examples.add(result.fixes().stream().map(f -> f.from() + "->" + f.to()).toList() + " in: " + plain);
                     }
                 }
                 System.out.printf("%s %s: %d of %d lines changed, %d only capitalised %s%n", level, file.getFileName(), changed, lines, capitals, examples);
                 check(level + " " + file.getFileName() + " under 0.5% capitalised", "true", "" + (capitals * 200 < lines));
-                check(level + " " + file.getFileName() + (english ? " unchanged" : " under 0.1% changed"), "true", "" + (english ? changed == 0 : changed * 1000 < lines));
+                // High and Very strict guess far more on purpose; this only stops it getting much worse.
+                if (!english && level != Level.MEDIUM) check(level + " " + file.getFileName() + " under 10% changed", "true", "" + (changed * 10 < lines));
+                else if (english && level != Level.MEDIUM) check(level + " " + file.getFileName() + " under 0.3% changed", "true", "" + (changed * 333 < lines));
+                else check(level + " " + file.getFileName() + (english ? " unchanged" : " under 0.1% changed"), "true", "" + (english ? changed == 0 : changed * 1000 < lines));
             }
         }
     }

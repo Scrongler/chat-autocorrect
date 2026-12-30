@@ -40,6 +40,14 @@ public final class Corrector {
     }
 
     private Level level = Level.MEDIUM;
+    /** The most a guessed slip may cost in the message being checked. */
+    private double reach;
+    /** Words in the message being checked that are clearly mistyped English. */
+    private int fixable;
+    /** Guesses already worked out, so each space press doesn't redo them. */
+    private final Map<String, String> guesses = new HashMap<>();
+    /** How often each word turns up in film subtitles. Used from High up. */
+    private final Map<String, Integer> frequency = new HashMap<>();
 
     /** Real words (US and British) and Minecraft terms. Never changed. */
     private final Set<String> known = new HashSet<>();
@@ -60,6 +68,10 @@ public final class Corrector {
         foreign.addAll(load("foreign.txt"));
         ambiguous.addAll(load("ambiguous.txt"));
         base.addAll(load("common.txt"));
+        for (String line : load("frequency.txt")) {
+            String[] parts = line.trim().split(" ");
+            if (parts.length == 2) frequency.put(parts[0], Integer.parseInt(parts[1]));
+        }
         for (String word : base) {
             common.add(word);
             for (String form : inflections(word)) {
@@ -76,6 +88,7 @@ public final class Corrector {
 
     public void setLevel(Level level) {
         this.level = level;
+        guesses.clear();
     }
 
     public void allow(String word) {
@@ -103,6 +116,11 @@ public final class Corrector {
 
         int english = 0;
         int unknown = 0;
+        // Costly slips are only guessed at when the rest of the message shows it is English.
+        long everyday = tokens.stream().map(t -> t.word.toLowerCase(Locale.ROOT))
+            .filter(w -> common.contains(w) && !ambiguous.contains(w)).count();
+        reach = everyday < 2 ? 1.5 : level.atLeast(Level.VERY_STRICT) ? 3 : 2.5;
+        fixable = 0;
         for (Token token : tokens) {
             String w = token.word.toLowerCase(Locale.ROOT);
             if (foreign.contains(w)) return unchanged;
@@ -111,8 +129,11 @@ public final class Corrector {
                 if (!ambiguous.contains(w)) english++;
                 continue;
             }
+            if (typos.containsKey(w) || level.atLeast(Level.HIGH) && w.length() > 1 && !allowed.contains(w)
+                && !slang.contains(w) && !isName(w, names) && likeliest(w) != null) fixable++;
             if (w.length() == 1 || allowed.contains(w) || slang.contains(w) || typos.containsKey(w) || CONTRACTIONS.containsKey(w)) continue;
-            if (!known.contains(w) && !isName(w, names)) {
+            // From High up, a word that can be fixed doesn't count against the message being English.
+            if (!known.contains(w) && !isName(w, names) && !(level.atLeast(Level.HIGH) && likeliest(w) != null)) {
                 unknown++;
             }
         }
@@ -136,7 +157,7 @@ public final class Corrector {
             Token token = tokens.get(i);
             if (!sending && token.end >= cursor) continue;
             String fixed = words.get(i);
-            if (level == Level.VERY_STRICT && !keepCase && english >= 2 && left == 0) {
+            if (level == Level.VERY_STRICT && !keepCase && english >= 2 && left <= 0) {
                 boolean startsMessage = i == 0 && text.substring(0, token.start).chars().allMatch(c -> " \"'(".indexOf(c) >= 0);
                 String capitalized = capitalize(token.word, fixed, startsMessage, names);
                 if (capitalized != null) fixed = capitalized;
@@ -174,7 +195,7 @@ public final class Corrector {
 
         String contraction = level.atLeast(Level.HIGH) ? CONTRACTIONS.get(w) : null;
         if (contraction != null) {
-            if (english < 1 || unknown > english || names.contains(w)) return null;
+            if (english + fixable < 1 || unknown > english || names.contains(w)) return null;
             return capital ? Character.toUpperCase(contraction.charAt(0)) + contraction.substring(1) : contraction;
         }
         if (slang.contains(w)) return null;
@@ -182,6 +203,11 @@ public final class Corrector {
         String target = typos.get(w);
         if (target != null) {
             if (unknown > english || names.stream().anyMatch(n -> n.startsWith(w))) return null;
+        } else if (level.atLeast(Level.HIGH)) {
+            if (w.length() < 3 || common.contains(w) || hasTripleLetter(w) || isName(w, names)) return null;
+            if (unknown > english) return null;
+            target = likeliest(w);
+            if (target == null) return null;
         } else {
             if (!level.atLeast(Level.MEDIUM) || w.length() < 4 || known.contains(w) || hasTripleLetter(w)) return null;
             // A guess needs a message that is clearly English without counting this word.
@@ -191,6 +217,92 @@ public final class Corrector {
             if (target == null) return null;
         }
         return capital ? Character.toUpperCase(target.charAt(0)) + target.substring(1) : target;
+    }
+
+    /**
+     * The word most likely meant, weighing how common it is against how likely the slip is, or null if
+     * {@code w} is probably what was meant or two words are too close to call.
+     */
+    private String likeliest(String w) {
+        if (w.length() < 3 || common.contains(w)) return null;
+        String key = reach + " " + w;
+        if (!guesses.containsKey(key)) {
+            if (guesses.size() > 2000) guesses.clear();
+            guesses.put(key, search(w));
+        }
+        return guesses.get(key);
+    }
+
+    private String search(String w) {
+        boolean strict = level.atLeast(Level.VERY_STRICT);
+        boolean casual = w.endsWith("in") && known.contains(w + "g")
+            || w.charAt(w.length() - 1) == w.charAt(w.length() - 2) && known.contains(w.substring(0, w.length() - 1));
+        if (casual && !strict) return null;
+        // A rare word, like "helo" or "nede", is still a typo if a far commoner one is one small slip away.
+        boolean real = known.contains(w);
+        if (real && frequency.getOrDefault(w, 0) >= 1000) return null;
+        Map<String, Double> costs = new HashMap<>();
+        slips(w, 0, costs);
+        if (!real && strict && reach > 2.5 && w.length() >= 6 && costs.keySet().stream().noneMatch(c -> weight(c) > 0)) {
+            for (var once : List.copyOf(costs.entrySet())) {
+                if (once.getValue() <= 1.5) slips(once.getKey(), once.getValue() + 1, costs);
+            }
+        }
+        double limit = w.length() == 3 || real ? 1 : reach;
+        String best = null;
+        double top = -1e9, second = -1e9;
+        for (var candidate : costs.entrySet()) {
+            String c = candidate.getKey();
+            int count = weight(c);
+            // Two slips cost more than one, so they get that much extra room.
+            double room = limit > 2.5 && costs.size() > 1000 ? limit + 1 : limit;
+            if (count == 0 || c.equals(w) || candidate.getValue() > room) continue;
+            if (real && count < 300L * Math.max(frequency.getOrDefault(w, 0), 20)) continue;
+            double score = Math.log(count) - 1.5 * candidate.getValue();
+            if (score > top) {
+                second = top;
+                top = score;
+                best = c;
+            } else if (score > second) {
+                second = score;
+            }
+        }
+        return top - second >= (strict ? 0.3 : 1.5) ? best : null;
+    }
+
+    /** How much a word counts as a guess; 0 rules it out. */
+    private int weight(String word) {
+        if (word.length() < 2 || !known.contains(word) && !common.contains(word)) return 0;
+        int count = frequency.getOrDefault(word, 0);
+        // Game words are common in chat and rare in films.
+        if (common.contains(word)) return Math.max(count, 3000);
+        return count >= 2000 ? count : 0;
+    }
+
+    /** Every string one slip from {@code w}, with what that slip costs. */
+    private static void slips(String w, double base, Map<String, Double> out) {
+        int n = w.length();
+        for (int i = 0; i <= n; i++) {
+            double first = base + (i == 0 ? 3 : 0);
+            if (i + 1 < n) slip(out, w.substring(0, i) + w.charAt(i + 1) + w.charAt(i) + w.substring(i + 2), first + 1);
+            if (i < n) {
+                boolean doubled = i > 0 && w.charAt(i) == w.charAt(i - 1);
+                slip(out, w.substring(0, i) + w.substring(i + 1), first + (doubled ? 0.5 : 2.5));
+            }
+            for (char c = 'a'; c <= 'z'; c++) {
+                boolean doubling = i > 0 && w.charAt(i - 1) == c || i < n && w.charAt(i) == c;
+                boolean vowel = "aeiou".indexOf(c) >= 0;
+                slip(out, w.substring(0, i) + c + w.substring(i), first + (doubling ? 0.5 : vowel ? 1.5 : 2));
+                if (i < n && easilyConfused(w.charAt(i), c)) {
+                    boolean vowels = vowel && "aeiou".indexOf(w.charAt(i)) >= 0;
+                    slip(out, w.substring(0, i) + c + w.substring(i + 1), first + (vowels ? 2 : 2.5));
+                }
+            }
+        }
+    }
+
+    private static void slip(Map<String, Double> out, String word, double cost) {
+        out.merge(word, cost, Math::min);
     }
 
     /** The one everyday word a single plausible slip away, or null if there is none or more than one. */
@@ -338,7 +450,7 @@ public final class Corrector {
             BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
             for (String line = reader.readLine(); line != null; line = reader.readLine()) {
                 if (line.isBlank() || line.startsWith("#")) continue;
-                if (line.contains(":")) out.add(line.trim());
+                if (line.contains(":") || file.equals("frequency.txt")) out.add(line.trim());
                 else out.addAll(List.of(line.trim().split("\\s+")));
             }
             return out;

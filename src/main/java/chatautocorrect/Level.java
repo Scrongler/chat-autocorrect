@@ -5,7 +5,7 @@ public enum Level {
     OFF("Off", "Nothing is changed."),
     LIGHT("Light", "Only common typos, like teh and becuase."),
     MEDIUM("Medium", "Also guesses small typos when the message is clearly English."),
-    HIGH("High", "Also guesses shorter words, and adds apostrophes, like dont to don't."),
+    HIGH("High", "Guesses much more, even in short messages, and adds apostrophes."),
     VERY_STRICT("Very strict", "Also adds capitals, and fixes casual spellings like goin and pleasee.");
 
     public final String label;

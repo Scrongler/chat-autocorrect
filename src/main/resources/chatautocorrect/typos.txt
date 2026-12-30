@@ -73,3 +73,6 @@ interesting: intresting
 different: diffrent
 awesome: awsome
 which: wihch
+
+give: giv
+have: hav
