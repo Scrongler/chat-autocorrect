@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Decides which words to fix. No Minecraft code in here, so it can be tested on its own.
@@ -38,6 +40,9 @@ public final class Corrector {
             CONTRACTIONS.put(full.replace("'", "").toLowerCase(Locale.ROOT), full);
         }
     }
+
+    /** Private message commands, up to where the message itself starts: command, then who it is for. A reply (/r) names nobody. */
+    private static final Pattern PRIVATE_MESSAGE = Pattern.compile("^\\s*/(?:(?:message|msg|w)\\s+\\S+|r)\\s+");
 
     private Level level = Level.MEDIUM;
     /** The most a guessed slip may cost in the message being checked. */
@@ -106,7 +111,18 @@ public final class Corrector {
     /** {@code keepCase} stops capitals being added, for when the player has just undone one. */
     public Result correct(String text, int cursor, boolean sending, Collection<String> playerNames, boolean keepCase) {
         Result unchanged = new Result(text, cursor, List.of());
-        if (level == Level.OFF || text.stripLeading().startsWith("/")) return unchanged;
+        if (level == Level.OFF) return unchanged;
+        if (text.stripLeading().startsWith("/")) {
+            // Commands are left alone, apart from what you say in a private message.
+            Matcher command = PRIVATE_MESSAGE.matcher(text);
+            if (!command.find() || cursor <= command.end()) return unchanged;
+            int skip = command.end();
+            Result said = correct(text.substring(skip), cursor - skip, sending, playerNames, keepCase);
+            // A message that itself starts with "/" comes back unchanged from the line above.
+            if (said.fixes().isEmpty()) return unchanged;
+            return new Result(text.substring(0, skip) + said.text(), said.cursor() + skip,
+                said.fixes().stream().map(f -> new Fix(f.start() + skip, f.from(), f.to())).toList());
+        }
 
         List<Token> tokens = tokenize(text);
         if (tokens == null) return unchanged;

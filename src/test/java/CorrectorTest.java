@@ -117,6 +117,20 @@ class CorrectorTest {
             at(Level.HIGH, pair.split("\\|")[0], pair.split("\\|")[1]);
         }
         at(Level.HIGH, "move a bee nest", "move a bee nest");
+        for (String command : List.of("/msg ", "/message ", "/w ")) {
+            // The name after the command is never touched, even when it looks like a typo.
+            at(Level.MEDIUM, command + "teh i have teh diamnds for you", command + "teh i have the diamonds for you");
+            at(Level.VERY_STRICT, command + "Dream helo", command + "Dream hello");
+            at(Level.HIGH, command + "helo", command + "helo");
+        }
+        at(Level.HIGH, "/me helo there", "/me helo there");
+        at(Level.MEDIUM, "/r i have teh diamnds for you", "/r i have the diamonds for you");
+        at(Level.HIGH, "/r helo", "/r hello");
+        at(Level.HIGH, "/reload helo", "/reload helo");
+        at(Level.HIGH, "/msgs alex helo", "/msgs alex helo");
+        Corrector whisper = new Corrector();
+        var spaced = whisper.correct("/w alex teh ", 12, false, PLAYERS);
+        check("private message on space", "/w alex the |12|8", spaced.text() + "|" + spaced.cursor() + "|" + spaced.fixes().getFirst().start());
 
         Corrector strict = new Corrector();
         strict.setLevel(Level.VERY_STRICT);
